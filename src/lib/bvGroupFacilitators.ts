@@ -269,11 +269,13 @@ export function groupHasFacilitator(
   );
 }
 
+export const BV_ROSTER_MEMBERSHIP_FIELDS = ['id', 'user', 'userId', 'memberId', 'group', 'groupId', 'role', 'status', 'isActive'];
+
 /**
  * A membership row counts only for someone who still belongs to this group.
  * A current RGF or RGSF keeps their seat when their profile points elsewhere.
- * Someone who facilitates a different group does not, even if an old membership
- * row or profile group name is still stored.
+ * Staff from another group can participate as a member when the membership
+ * row, primary group and reporting facilitator agree.
  */
 export function countsAsGroupMember(user: any, group: {
   id?: unknown;
@@ -284,25 +286,32 @@ export function countsAsGroupMember(user: any, group: {
   subFacilitatorId?: unknown;
   rgsfId?: unknown;
   subFacilitator?: unknown;
-} | null | undefined): boolean {
+} | null | undefined, membership: { role?: unknown; status?: unknown; isActive?: unknown }): boolean {
   if (!user || !group) return false;
   if (user.status && String(user.status).toLowerCase() !== 'active') return false;
+  if (membership.isActive === false || ['inactive', 'removed', 'left'].includes(String(membership.status || '').trim().toLowerCase())) return false;
   const aliases = new Set(
     [user.id, user.userId, user.email, user.fullName]
       .map(value => String(value || '').trim().toLowerCase())
       .filter(Boolean),
   );
   const assignedHere = groupHasFacilitator(group, aliases) || groupHasSubFacilitator(group, aliases);
-  if (isReadingGroupStaff(user) && !assignedHere) return false;
-  if (!assignedHere && user.isBvMember === false) return false;
-  const profileGroupId = Array.isArray(user.bvGroupId) ? user.bvGroupId[0] : user.bvGroupId;
-  const profileKey = String(profileGroupId || '').trim().toLowerCase();
-  if (!profileKey || assignedHere) return true;
-  const keys = new Set([group.id, group.groupId].filter(Boolean).map(value => String(value).toLowerCase()));
-  return keys.has(profileKey);
+  if (assignedHere) return true;
+  if (user.isBvMember === false) return false;
+  const profileGroups = aliasSet([user.bvGroupId]);
+  const matchesPrimaryGroup = [...aliasSet([group.id, group.groupId])].some(key => profileGroups.has(key));
+  if (!isReadingGroupStaff(user)) return profileGroups.size === 0 || matchesPrimaryGroup;
+
+  // An old membership row can survive removal from a facilitator slot.
+  // Require a confirmed member assignment under the group's current RGF.
+  if (!matchesPrimaryGroup || user.isBvMember !== true || String(membership.role || '').trim().toLowerCase() !== 'member') return false;
+  const reportingFacilitators = aliasSet([user.bvReportingFacilitatorId]);
+  return readGroupFacilitators(group).some(facilitator =>
+    [facilitator.id, facilitator.userId].some(key => reportingFacilitators.has(key.toLowerCase())),
+  );
 }
 
-/** An RGF or RGSF belongs to the groups they facilitate, not to a group they were removed from. */
+/** Whether the account holds an RGF or RGSF role. */
 export function isReadingGroupStaff(user: any): boolean {
   const role = String(user?.role || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
   return user?.isBvFacilitator === true

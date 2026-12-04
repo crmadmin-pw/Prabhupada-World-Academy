@@ -3,7 +3,7 @@ import { createEndpoint, BvGroups, BvGroupMembers, BvAttendance, BvGroupRequests
 import { getTodayIST } from '../lib/streakUtils';
 import { bvUserAliases, isBvSuperAdminUser, resolveBvScopedGroups } from '../lib/bvGroupMemberScope';
 import { organizationalDepartment } from '../lib/directoryDepartment';
-import { countsAsGroupMember, joinFacilitatorNames, readGroupFacilitators, textList } from '@/lib/bvGroupFacilitators';
+import { BV_ROSTER_MEMBERSHIP_FIELDS, countsAsGroupMember, joinFacilitatorNames, readGroupFacilitators, textList } from '@/lib/bvGroupFacilitators';
 
 function ownerKeys(group: any): string[] {
   return [group?.bvslLeader, group?.bvslId, group?.bvslName]
@@ -12,7 +12,6 @@ function ownerKeys(group: any): string[] {
 }
 
 const FIRESTORE_IN_LIMIT = 30;
-const MEMBERSHIP_FIELDS = ['id', 'group', 'groupId', 'user', 'userId', 'memberId'];
 const GUIDE_RECORD_FIELDS = ['id', 'guideId', 'fullName', 'email', 'segment'];
 const USER_LOOKUP_FIELDS = [
   'userId', 'id', 'email', 'uid', 'authUid', 'firebaseUid',
@@ -21,13 +20,13 @@ const USER_LOOKUP_FIELDS = [
 ];
 const USER_RECORD_FIELDS = [
   'id', 'userId', 'email', 'segment', 'fullName', 'status', 'isBvMember', 'bvGroupId',
-  'role', 'isBvFacilitator', 'isBvsl', 'isBvSubFacilitator',
+  'role', 'isBvFacilitator', 'isBvsl', 'isBvSubFacilitator', 'bvReportingFacilitatorId',
   'uid', 'authUid', 'firebaseUid', 'firebaseUserId', 'firebaseAuthUid',
   'authId', 'authUserId', 'firebaseId', 'firebaseAuthId', 'firebase_id',
 ];
 const PROFILE_FIELDS = [
   ...USER_RECORD_FIELDS,
-  'guide', 'bvReportingFacilitatorId', 'isBvFacilitator', 'isBvsl', 'isBvSubFacilitator', 'bvGroupName',
+  'guide', 'bvGroupName',
 ];
 
 type ScopeIdentityCache = {
@@ -235,8 +234,8 @@ async function loadMemberships(groups: readonly any[]): Promise<any[]> {
   ))];
   if (refs.length === 0) return [];
   const [byGroup, byGroupId] = await Promise.all([
-    findAllIn(query => BvGroupMembers.findAll(query), 'group', refs, MEMBERSHIP_FIELDS, 5000),
-    findAllIn(query => BvGroupMembers.findAll(query), 'groupId', refs, MEMBERSHIP_FIELDS, 5000),
+    findAllIn(query => BvGroupMembers.findAll(query), 'group', refs, BV_ROSTER_MEMBERSHIP_FIELDS, 5000),
+    findAllIn(query => BvGroupMembers.findAll(query), 'groupId', refs, BV_ROSTER_MEMBERSHIP_FIELDS, 5000),
   ]);
   const membershipMap = new Map<string, any>();
   for (const membership of [...byGroup, ...byGroupId]) {
@@ -481,7 +480,7 @@ export default createEndpoint({
       const altUid = firstStoredValue(membership.userId);
       const legacyMemberId = firstStoredValue(membership.memberId);
       const user = cachedUser(identity, uid) || cachedUser(identity, altUid) || cachedUser(identity, legacyMemberId);
-      if (countsAsGroupMember(user, groupRec)) {
+      if (countsAsGroupMember(user, groupRec, membership)) {
         const canonicalUserId = String(user.id || user.userId || uid || altUid || legacyMemberId);
         if (!memberIdsByGroup.has(groupRec.id)) memberIdsByGroup.set(groupRec.id, new Set());
         memberIdsByGroup.get(groupRec.id)!.add(canonicalUserId);

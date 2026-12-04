@@ -3,7 +3,7 @@ import { isQuizDraft } from '@/lib/quizPublication';
 import { createEndpoint, BvGroups, BvGroupMembers, BvSessions, BvAttendance, BvQuizzes, Users, AppError } from '@/lib/backend-sdk';
 import { legacyQuizMatchesGroup, normalizeQuizDepartment } from '@/lib/bvQuizAccess';
 import { bvUserAliases, resolveBvScopedGroups } from '@/lib/bvGroupMemberScope';
-import { countsAsGroupMember, loadGroupFacilitators, type FacilitatorBadge } from '@/lib/bvGroupFacilitators';
+import { BV_ROSTER_MEMBERSHIP_FIELDS, countsAsGroupMember, loadGroupFacilitators, type FacilitatorBadge } from '@/lib/bvGroupFacilitators';
 import { isHierarchyAdmin } from '@/lib/hierarchyUtils';
 
 function normalizeKey(value: unknown): string {
@@ -54,7 +54,7 @@ async function findUsersForKeys(keys: string[]): Promise<any[]> {
   const fields = [
     'id', 'userId', 'fullName', 'email', 'phone', 'ashrayLevel', 'status', 'role',
     'bvGroupId', 'bvGroupName', 'bvRegistrationStatus', 'isBvMember',
-    'isBvFacilitator', 'isBvsl', 'isBvSubFacilitator',
+    'isBvFacilitator', 'isBvsl', 'isBvSubFacilitator', 'bvReportingFacilitatorId',
     'uid', 'authUid', 'firebaseUid', 'firebaseUserId', 'firebaseAuthUid',
     'authId', 'authUserId', 'firebaseId', 'firebaseAuthId', 'firebase_id',
   ];
@@ -132,8 +132,8 @@ export default createEndpoint({
       // Memberships created across migrations may store either the database
       // id or public groupId in either field. Query both aliases, matching
       // the group-card counter, so its count and the detail list agree.
-      BvGroupMembers.findAll({ filters: { group: groupRefs.length > 1 ? { in: groupRefs } : group.id } as any, fields: ['id', 'user', 'userId', 'memberId', 'role', 'joinedAt', 'group', 'groupId'], limit: 200 }),
-      BvGroupMembers.findAll({ filters: { groupId: groupRefs.length > 1 ? { in: groupRefs } : group.id } as any, fields: ['id', 'user', 'userId', 'memberId', 'role', 'joinedAt', 'group', 'groupId'], limit: 200 }),
+      BvGroupMembers.findAll({ filters: { group: groupRefs.length > 1 ? { in: groupRefs } : group.id } as any, fields: [...BV_ROSTER_MEMBERSHIP_FIELDS, 'joinedAt'], limit: 200 }),
+      BvGroupMembers.findAll({ filters: { groupId: groupRefs.length > 1 ? { in: groupRefs } : group.id } as any, fields: [...BV_ROSTER_MEMBERSHIP_FIELDS, 'joinedAt'], limit: 200 }),
       BvSessions.findAll({ filters: { group: groupRefs.length > 1 ? { in: groupRefs } : group.id } as any, fields: ['id', 'sessionId', 'sessionDate', 'topic', 'notes'], limit: 50 }),
       group.groupId
         ? BvSessions.findAll({ filters: { groupId: group.groupId } as any, fields: ['id', 'sessionId', 'sessionDate', 'topic', 'notes'], limit: 50 })
@@ -196,7 +196,7 @@ export default createEndpoint({
     const activeMemberships = membershipRecords
       .map((m: any) => {
         const resolved = resolveMember(m);
-        return { record: m, resolved, isActiveMember: countsAsGroupMember(resolved.user, group) };
+        return { record: m, resolved, isActiveMember: countsAsGroupMember(resolved.user, group, m) };
       })
       .filter(item => item.isActiveMember);
 

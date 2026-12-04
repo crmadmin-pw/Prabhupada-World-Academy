@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { createEndpoint, BvGroups, BvGroupMembers, AppError } from '@/lib/backend-sdk';
 import { resolveBvScopedGroups, resolveBvUsersByAliases } from '@/lib/bvGroupMemberScope';
-import { countsAsGroupMember, facilitatorRoleLabel, loadGroupFacilitators } from '@/lib/bvGroupFacilitators';
+import { BV_ROSTER_MEMBERSHIP_FIELDS, countsAsGroupMember, facilitatorRoleLabel, loadGroupFacilitators } from '@/lib/bvGroupFacilitators';
 import { bvUserAliases } from '@/lib/bvGroupMemberScope';
 import { bvMembershipJoinedOn, mergeReportAttendance } from '@/lib/bvReportAttendance';
 import { BV_REPORT_IDENTITY_FIELDS, readGroupReportAttendance } from '@/lib/bvReportHistory';
@@ -39,7 +39,7 @@ export default createEndpoint({
     const groupRefs = [...new Set([group.id, group.groupId].filter(Boolean))];
     const [membersByGroup, membersByGroupId] = await Promise.all(['group', 'groupId'].map(field =>
       findAllByIn(query => BvGroupMembers.findAll(query), field, groupRefs, {},
-        ['id', 'user', 'userId', 'memberId', 'group', 'groupId', 'joinedAt'])));
+        [...BV_ROSTER_MEMBERSHIP_FIELDS, 'joinedAt'])));
     const membershipMap = new Map<string, any>();
     [...membersByGroup, ...membersByGroupId].forEach((membership: any) => membershipMap.set(String(membership.id), membership));
     const membersRes = { records: [...membershipMap.values()] };
@@ -49,7 +49,7 @@ export default createEndpoint({
       .filter(Boolean) as string[];
 
     const users = await resolveBvUsersByAliases(memberUserIds, [...BV_REPORT_IDENTITY_FIELDS,
-      'fullName', 'ashrayLevel', 'status', 'role', 'isBvMember', 'bvGroupId', 'isBvFacilitator', 'isBvsl', 'isBvSubFacilitator']);
+      'fullName', 'ashrayLevel', 'status', 'role', 'isBvMember', 'bvGroupId', 'isBvFacilitator', 'isBvsl', 'isBvSubFacilitator', 'bvReportingFacilitatorId']);
 
     const userMap: Record<string, any> = {};
     const addRecord = (u: any) => {
@@ -65,7 +65,7 @@ export default createEndpoint({
 
     const activeMembers = membersRes.records.filter((m: any) => {
       const u = memberUser(m);
-      return countsAsGroupMember(u, group);
+      return countsAsGroupMember(u, group, m);
     });
 
     const attRecords = await readGroupReportAttendance(groupRefs, input.startDate, input.endDate);

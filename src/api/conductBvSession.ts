@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { createEndpoint, BvGroupMembers, BvSessions, BvAttendance, Users, AppError } from '@/lib/backend-sdk';
 import { callerCanRecordGroupAttendance, findAttendanceGroup } from '@/lib/bvAttendanceAccess';
 import { bvUserAliases } from '@/lib/bvGroupMemberScope';
-import { countsAsGroupMember, loadGroupFacilitators, loadGroupSupervisors } from '@/lib/bvGroupFacilitators';
+import { BV_ROSTER_MEMBERSHIP_FIELDS, countsAsGroupMember, loadGroupFacilitators, loadGroupSupervisors } from '@/lib/bvGroupFacilitators';
 
 export default createEndpoint({
   description: 'Save BV session attendance for a group and date. Idempotent — creates the session if needed, updates existing attendance. Also writes attendanceDate and group directly to attendance records.',
@@ -53,19 +53,19 @@ export default createEndpoint({
     const [byGroup, byGroupId] = await Promise.all([
       BvGroupMembers.findAll({
         filters: { group: group.id },
-        fields: ['id', 'user', 'userId', 'memberId', 'group', 'groupId'],
+        fields: BV_ROSTER_MEMBERSHIP_FIELDS,
         limit: 500,
       }),
       BvGroupMembers.findAll({
         filters: { groupId: { in: groupKeys } } as any,
-        fields: ['id', 'user', 'userId', 'memberId', 'group', 'groupId'],
+        fields: BV_ROSTER_MEMBERSHIP_FIELDS,
         limit: 500,
       }),
     ]);
     const members = [...byGroup.records, ...byGroupId.records]
       .filter((member: any, index: number, records: any[]) => records.findIndex(item => item.id === member.id) === index);
     const identityValues = [...new Set(members.flatMap((member: any) => [member.user, member.userId, member.memberId]).filter(Boolean).map(String))];
-    const userFields = ['id', 'userId', 'fullName', 'email', 'firebaseUid', 'uid', 'authUid', 'status', 'role', 'isBvMember', 'bvGroupId', 'isBvFacilitator', 'isBvsl', 'isBvSubFacilitator'];
+    const userFields = ['id', 'userId', 'fullName', 'email', 'firebaseUid', 'uid', 'authUid', 'status', 'role', 'isBvMember', 'bvGroupId', 'isBvFacilitator', 'isBvsl', 'isBvSubFacilitator', 'bvReportingFacilitatorId'];
     const userQueries = identityValues.length > 0
       ? await Promise.all([
         Users.findAll({ filters: { id: { in: identityValues } } as any, fields: userFields, limit: 500 }),
@@ -82,7 +82,7 @@ export default createEndpoint({
       const user = [member.user, member.userId, member.memberId]
         .map(value => userByAlias.get(String(value || '').trim().toLowerCase()))
         .find(Boolean);
-      if (!dbId || !user || !countsAsGroupMember(user, group)) return [];
+      if (!dbId || !user || !countsAsGroupMember(user, group, member)) return [];
       return [{ dbId: String(dbId), user }];
     });
     const staff = await loadGroupFacilitators(group);

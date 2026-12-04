@@ -3,6 +3,8 @@ import test from 'node:test';
 import * as sdk from '../src/lib/app-backend-sdk';
 import conductBvSession from '../src/api/conductBvSession';
 import getAttendanceForDate from '../src/api/getAttendanceForDate';
+import getBvslMembers from '../src/api/getBvslMembers';
+import recordBvAttendanceMinutes from '../src/api/recordBvAttendanceMinutes';
 
 const rgf = {
   id: 'staff-rgf-doc',
@@ -39,12 +41,18 @@ const group = {
   subFacilitator: rgsf.fullName,
 };
 
-function mockDatabase(t: any, attendance: any[] = [], extras?: { users?: any[]; group?: Record<string, unknown> }) {
+function mockDatabase(t: any, attendance: any[] = [], extras?: {
+  users?: any[];
+  group?: Record<string, unknown>;
+  otherGroups?: Record<string, unknown>[];
+  memberships?: Record<string, unknown>[];
+}) {
   const fixture: Record<string, any[]> = {
     Users: [rgf, rgsf, devotee, ...(extras?.users || [])],
-    BvGroups: [{ ...group, ...(extras?.group || {}) }],
+    BvGroups: [{ ...group, ...(extras?.group || {}) }, ...(extras?.otherGroups || [])],
     BvGroupMembers: [
       { id: 'staff-member', group: group.id, groupId: group.groupId, user: devotee.id, userId: devotee.userId },
+      ...(extras?.memberships || []),
     ],
     BvAttendance: attendance,
     BvSessions: [],
@@ -63,6 +71,11 @@ function mockDatabase(t: any, attendance: any[] = [], extras?: { users?: any[]; 
     const query = (options: any = {}) => {
       let records = (fixture[name] || []).filter(record => matches(record, options.filters));
       if (options.id) records = records.filter(record => record.id === options.id);
+      if (options.fields) {
+        records = records.map(record =>
+          Object.fromEntries(options.fields.map((field: string) => [field, record[field]])),
+        );
+      }
       return { records, hasMore: false };
     };
     t.mock.method(table, 'findAll', async (options: any) => query(options));
@@ -124,6 +137,57 @@ test('saved leave loads as leave for the member without attendance minutes', asy
   assert.equal(member?.status, 'L');
   assert.equal(member?.present, false);
   assert.equal(member?.attendedMinutes, 0);
+});
+
+test('an RGSF in another group can be marked present as an ordinary member', async t => {
+  const member = {
+    id: 'visiting-rgsf-doc', userId: 'VISITING-RGSF', fullName: 'Member with a second BV role',
+    status: 'Active', segment: 'PW', isBvMember: true, isBvSubFacilitator: true,
+    bvGroupId: group.groupId, bvReportingFacilitatorId: rgf.userId,
+  };
+  const memberRow = { group: group.id, groupId: group.groupId, role: 'Member' };
+  const formerRgf = {
+    ...member, id: 'former-rgf', userId: 'FORMER-RGF', fullName: 'Former RGF',
+    isBvSubFacilitator: false, isBvFacilitator: true, bvReportingFacilitatorId: 'FORMER-RGF',
+  };
+  const created = mockDatabase(t, [], {
+    group: { segment: 'PW' },
+    users: [member, formerRgf],
+    otherGroups: [{ id: 'other-group-doc', groupId: 'OTHER-GROUP', segment: 'PW', subFacilitatorId: member.id }],
+    memberships: [
+      { ...memberRow, id: 'visiting-member', user: member.id, userId: member.userId },
+      { ...memberRow, id: 'stale-member', user: formerRgf.id, userId: formerRgf.userId },
+    ],
+  });
+  const changes: any[] = [];
+  t.mock.method(sdk.Users, 'update', async input => { changes.push(input); });
+  const context = { user: { ...rgf, segment: 'PW' } };
+  const date = '2026-12-04';
+
+  const roster = await getAttendanceForDate.execute({ input: { groupId: group.id, date }, context } as never);
+  assert.equal(roster.members.find((row: any) => row.userId === member.userId)?.roleLabel, null);
+  assert.ok(!roster.members.some((row: any) => row.userId === formerRgf.userId));
+
+  await conductBvSession.execute({
+    input: { bvslId: rgf.userId, groupId: group.id, sessionDate: date, presentUserIds: [member.id] },
+    context,
+  } as never);
+  const saved = created.find(row => row.user === member.id);
+  assert.equal(saved?.group, group.id);
+  assert.equal(saved?.status, 'P');
+  assert.ok(!created.some(row => row.user === formerRgf.id));
+
+  const directory = await getBvslMembers.execute({ input: { bvslId: rgf.userId }, context } as never);
+  assert.equal(directory.members.find((row: any) => row.userId === member.userId)?.isRgsf, false);
+  const minutes = await recordBvAttendanceMinutes.execute({
+    input: { userId: member.userId, entryDate: date, attendedMinutes: 40, sessionMinutes: 60 },
+    context,
+  } as never);
+  assert.equal(minutes.pending, true);
+  assert.deepEqual(changes, [{
+    id: member.id,
+    record: { pwPendingBvAttendance: { [date]: { attended: 40, session: 60, setBy: rgf.id } } },
+  }]);
 });
 
 test('an RGF who is already a member is listed and saved once', async (t) => {

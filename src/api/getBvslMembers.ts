@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { createEndpoint, Users, BvGroupMembers, FolkResidencies, AppError } from '@/lib/backend-sdk';
 import { serverCacheGetOrFetch } from '../lib/serverCache';
 import { bvUserAliases, resolveBvScopedGroups } from '../lib/bvGroupMemberScope';
-import { countsAsGroupMember, groupHasFacilitator, loadGroupFacilitators } from '@/lib/bvGroupFacilitators';
+import { BV_ROSTER_MEMBERSHIP_FIELDS, countsAsGroupMember, groupHasFacilitator, groupHasSubFacilitator, loadGroupFacilitators } from '@/lib/bvGroupFacilitators';
 import { canViewPwSadhana, PW_SADHANA_PRIVACY_FIELDS } from '@/lib/pwSadhanaPrivacy';
 import { canSetPwTargets } from '@/lib/pwTargetResolver';
 import { getScopedHierarchyUserIds, hierarchyAliases, isUserInHierarchy } from '../lib/hierarchyUtils';
@@ -34,7 +34,7 @@ function isFacilitatorUser(user: any) {
 const MEMBER_FIELDS = [
   ...PW_SADHANA_PRIVACY_FIELDS,
   'id', 'userId', 'fullName', 'displayName', 'name', 'phone', 'ashrayLevel', 'email',
-  'residency', 'residencyApproved', 'role', 'roles', 'status', 'isRgsf', 'isBvSuperAdmin',
+  'residency', 'residencyApproved', 'status', 'isBvSuperAdmin', 'bvReportingFacilitatorId',
   'isBvMember', 'bvGroupId', 'isBvFacilitator', 'isBvsl', 'isBvSubFacilitator',
   'pwChantingTarget', 'pwReadingTarget', 'pwTargets',
   'uid', 'authUid', 'firebaseUid', 'firebaseUserId', 'firebaseAuthUid',
@@ -180,12 +180,12 @@ async function fetchBvslMembers({ input, context }: { input: any; context: any }
   const targetGroupKeys = [...new Set(targetGroups.flatMap(group => [group.id, group.groupId].filter(Boolean)))];
   const { records: memberships } = await BvGroupMembers.findAll({
     filters: { group: { in: groupIds } },
-    fields: ['id', 'user', 'userId', 'memberId', 'group'],
+    fields: BV_ROSTER_MEMBERSHIP_FIELDS,
     limit: 500,
   });
   const { records: membershipsByGroupId } = await BvGroupMembers.findAll({
     filters: { groupId: { in: targetGroupKeys } } as any,
-    fields: ['id', 'user', 'userId', 'memberId', 'group', 'groupId'],
+    fields: BV_ROSTER_MEMBERSHIP_FIELDS,
     limit: 1000,
   });
   const membershipMap = new Map<string, any>();
@@ -217,7 +217,7 @@ async function fetchBvslMembers({ input, context }: { input: any; context: any }
     const membershipGroup = targetGroups.find(group =>
       refs([group.id, group.groupId]).some(alias => refs(gid).includes(alias)),
     );
-    if (!countsAsGroupMember(u, membershipGroup?.record || membershipGroup)) return null;
+    if (!membershipGroup || !countsAsGroupMember(u, membershipGroup.record, m)) return null;
 
     const showContacts = refs(gid).some(alias => ownGroupIds.has(alias));
     const residencyId = Array.isArray(u.residency) ? u.residency[0] : u.residency;
@@ -229,10 +229,10 @@ async function fetchBvslMembers({ input, context }: { input: any; context: any }
       email: showContacts ? ((u.email as string) || '') : '',
       groupName: groupMap[gid] || '',
       groupId: groupIdMap[gid] || '',
-      canAssignSadhanaTargets: !!membershipGroup && groupHasFacilitator(membershipGroup.record, callerAliases) && canSetPwTargets(caller, u, true, true).allowed,
+      canAssignSadhanaTargets: groupHasFacilitator(membershipGroup.record, callerAliases) && canSetPwTargets(caller, u, true, true).allowed,
       isResident: !!(u.residencyApproved && residencyId),
       residencyName: residencyId ? (residencyMap[residencyId] || null) : null,
-      isRgsf: !!(u.isRgsf || u.role === 'RGSF' || (Array.isArray(u.roles) && u.roles.includes('RGSF'))),
+      isRgsf: groupHasSubFacilitator(membershipGroup.record, new Set(bvUserAliases(u))),
       pwChantingTarget: canViewPwSadhana(caller, u) ? u.pwTargets?.chanting ?? u.pwChantingTarget ?? null : null,
       pwReadingTarget: canViewPwSadhana(caller, u) ? u.pwTargets?.readingMin ?? u.pwReadingTarget ?? null : null,
       pwTargets: canViewPwSadhana(caller, u) ? u.pwTargets ?? null : null,

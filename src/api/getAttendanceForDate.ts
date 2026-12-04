@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { createEndpoint, BvGroupMembers, BvSessions, BvAttendance, Users, AppError } from '@/lib/backend-sdk';
 import { findAttendanceGroup } from '@/lib/bvAttendanceAccess';
 import { bvUserAliases, resolveBvScopedGroups } from '../lib/bvGroupMemberScope';
-import { countsAsGroupMember, facilitatorRoleLabel, loadGroupFacilitators, loadGroupSupervisors } from '@/lib/bvGroupFacilitators';
+import { BV_ROSTER_MEMBERSHIP_FIELDS, countsAsGroupMember, facilitatorRoleLabel, loadGroupFacilitators, loadGroupSupervisors } from '@/lib/bvGroupFacilitators';
 
 const GROUP_FIELDS = [
   'id', 'groupId', 'groupName',
@@ -34,12 +34,12 @@ export default createEndpoint({
     const [byGroup, byGroupId] = await Promise.all([
       BvGroupMembers.findAll({
         filters: { group: group.id },
-        fields: ['id', 'user', 'userId', 'memberId', 'group', 'groupId'],
+        fields: BV_ROSTER_MEMBERSHIP_FIELDS,
         limit: 200,
       }),
       BvGroupMembers.findAll({
         filters: { groupId: { in: groupKeys } } as any,
-        fields: ['id', 'user', 'userId', 'memberId', 'group', 'groupId'],
+        fields: BV_ROSTER_MEMBERSHIP_FIELDS,
         limit: 200,
       }),
     ]);
@@ -47,7 +47,7 @@ export default createEndpoint({
       .filter((member: any, index: number, records: any[]) => records.findIndex(item => item.id === member.id) === index);
 
     const identityValues = [...new Set(memberRecords.flatMap((member: any) => [member.user, member.userId, member.memberId]).filter(Boolean).map(String))];
-    const userFields = ['id', 'userId', 'fullName', 'email', 'firebaseUid', 'uid', 'authUid', 'status', 'role', 'isBvMember', 'bvGroupId', 'isBvFacilitator', 'isBvsl', 'isBvSubFacilitator'];
+    const userFields = ['id', 'userId', 'fullName', 'email', 'firebaseUid', 'uid', 'authUid', 'status', 'role', 'isBvMember', 'bvGroupId', 'isBvFacilitator', 'isBvsl', 'isBvSubFacilitator', 'bvReportingFacilitatorId'];
     const userQueries = identityValues.length > 0
       ? await Promise.all([
         Users.findAll({ filters: { id: { in: identityValues } } as any, fields: userFields, limit: 500 }),
@@ -160,7 +160,7 @@ export default createEndpoint({
         if (!u) return null;
         const saved = savedFor(u, [u.id, dbId]);
         const isPresent = sessionExists ? saved.present : null;
-        if (!countsAsGroupMember(u, group)) return null;
+        if (!countsAsGroupMember(u, group, m)) return null;
         return {
           userDbId: u.id,
           userId: u.userId || u.id,
