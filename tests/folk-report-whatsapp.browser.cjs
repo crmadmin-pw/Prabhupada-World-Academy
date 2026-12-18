@@ -13,6 +13,7 @@ async function main() {
       // It is already October 30 in India, but still October 29 in this browser.
       await page.clock.setFixedTime(new Date('2026-10-30T03:00:00Z'));
       const errors = [];
+      let lateSubmission = false;
       page.on('pageerror', error => errors.push(error.message));
       await context.addInitScript(({ apiKey, nativeShare }) => {
         const token = `${btoa('{}')}.${btoa(JSON.stringify({ sub: 'guide-a', exp: Math.floor(Date.now() / 1000) + 3600 }))}.test`;
@@ -61,6 +62,9 @@ async function main() {
           users: ['Included boy', 'Excluded boy', 'Included other level', 'Nonresident boy'].map((fullName, i) => ({ id: `boy-${i}`, userId: `boy-${i}`, fullName, ashrayLevel: i === 2 ? 'Sadhak' : 'Sevak', isResident: i !== 3, submitted: true, fieldScores: {}, fieldRawValues: {}, scorePercent: 80 })),
           fieldDefs: [], availableResidencies: [], availableGuides: [], summary: {},
         };
+        if (name === 'getGuideDetailedReport' && lateSubmission) {
+          response.users.push({ ...response.users[0], id: 'late', userId: 'late', fullName: 'Included late entry' });
+        }
         return route.fulfill({ json: response });
       });
       await page.goto(origin + '/folk-guide/dashboard', { timeout: 120000 });
@@ -74,11 +78,20 @@ async function main() {
       await page.getByRole('combobox').filter({ hasText: 'All Levels' }).click();
       await page.getByRole('option', { name: 'Sevak', exact: true }).click();
       await page.getByPlaceholder('Search by name...').fill('Included');
+      if (period === 'Daily') {
+        // Leave the report open while another member submits, without a focus event.
+        lateSubmission = true;
+        await page.clock.setFixedTime(new Date('2026-10-30T03:02:00Z'));
+        await page.getByRole('button', { name: 'Share to WhatsApp', exact: true }).click();
+        await expect(page.getByText('Included late entry', { exact: true }).first()).toBeVisible();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+      }
       await page.getByRole('button', { name: 'Share to WhatsApp', exact: true }).click();
       const dialog = page.getByRole('dialog');
       await expect(dialog).toBeVisible();
       await expect(dialog.getByRole('img')).toBeVisible();
       const drawn = await page.evaluate(() => window.drawnReportText);
+      if (period === 'Daily') assert.ok(drawn.includes('Included late entry'));
       assert.ok(drawn.some(text => text.includes('Included boy')));
       assert.ok(!drawn.some(text => text.includes('Excluded boy')));
       assert.ok(!drawn.some(text => text.includes('Included other level')));

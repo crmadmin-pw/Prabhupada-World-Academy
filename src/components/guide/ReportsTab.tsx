@@ -13,7 +13,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { FileDown, Image, Users, Headphones, BookOpen, Music2, TrendingUp, Search, Package, Moon, Clock, RefreshCw, Zap, GraduationCap, MessageCircle } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { toast } from 'sonner';
-import { GetGuideDetailedReportOutputType, recalculateScoresForDate } from '@/lib/endpoints-sdk';
+import { GetGuideDetailedReportOutputType, isEndpointQueryFresh, recalculateScoresForDate } from '@/lib/endpoints-sdk';
 import { useEndpointQuery } from '@/hooks/useEndpointQuery';
 import { isPwSadhanaUser } from '@/lib/sadhanaDepartment';
 import { residencyMatchesDepartment } from '@/lib/residencyCategory';
@@ -290,16 +290,28 @@ export default function ReportsTab({ guideId = '', senderName, segment, bvslMode
     return { start: undefined as string | undefined, end: undefined as string | undefined };
   }, [reportType, selectedWeek, selectedMonth]);
 
-  const reportQuery = useEndpointQuery<GetGuideDetailedReportOutputType>('getGuideDetailedReport', {
+  const reportInput = {
     guideId: guideFilter !== 'all' ? guideFilter : guideId, date: selectedDate, reportType, startDate: computedStart, endDate: computedEnd,
     bvslMode, mentorMode, facilitatorMode,
     filterGuideId: !isPw && guideFilter !== 'all' ? guideFilter : undefined,
     groupId: selectedGroupId === 'all' ? undefined : selectedGroupId,
     segment: isPw ? 'PW' : 'FOLK',
-  }, !!profile && (isPw || isSuperAdmin || !!guideId));
-  const rawReportData = reportQuery.data;
+  };
+  const reportQuery = useEndpointQuery<GetGuideDetailedReportOutputType>(
+    'getGuideDetailedReport', reportInput, !!profile && (isPw || isSuperAdmin || !!guideId), { keepPreviousData: isPw },
+  );
+  const rawReportData = !isPw && reportQuery.error ? undefined : reportQuery.data;
   const loading = reportQuery.loading || reportQuery.fetching;
   const fetchReport = (_params?: unknown) => reportQuery.refetch();
+  // A report can stay open without a focus or navigation event. Check it
+  // before exporting, sharing or syncing scores from that snapshot.
+  const checkReportBeforeAction = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (isPw || loading || !rawReportData || !(event.target as Element).closest('button')) return;
+    if (isEndpointQueryFresh('getGuideDetailedReport', reportInput)) return;
+    event.stopPropagation();
+    toast.info('Checking for new submissions. Please review the refreshed report and try again.');
+    void fetchReport();
+  };
   const realValuesForced = residencyFilter === 'non_resident' || residencyFilter === 'all';
   const effectiveShowRealValues = realValuesForced || showRealValues;
 
@@ -851,7 +863,7 @@ export default function ReportsTab({ guideId = '', senderName, segment, bvslMode
                 </button>
 
               </div>
-              <div className="flex gap-2 items-center flex-wrap">
+              <div className="flex gap-2 items-center flex-wrap" onClickCapture={checkReportBeforeAction}>
                 {loading && <span className="text-xs text-muted-foreground animate-pulse">Loading…</span>}
                 <ExcelExportButton filename={buildExportFilename('xlsx')} disabled={!rawReportData || loading} getSheets={() => {
                   const ordered = residencyFilter === 'non_resident'

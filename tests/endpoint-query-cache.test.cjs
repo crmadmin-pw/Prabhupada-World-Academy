@@ -40,6 +40,39 @@ test('equivalent filters and concurrent consumers share one read; cached revisit
   assert.equal(pending.length, 1);
 });
 
+test('FOLK reports pick up late submissions even when a realtime update never arrives', async t => {
+  const { sdk, pending, flush, reply } = setup();
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const input = { segment: 'FOLK', date: '2026-12-13', reportType: 'daily', guideId: 'guide' };
+  const missing = { segment: 'FOLK', startDate: input.date, endDate: input.date, guideId: 'guide' };
+  const queries = [
+    ['getGuideDetailedReport', input],
+    ['getMissingSadhanaReport', missing],
+    ['getGuideDetailedReport', { ...input, segment: 'PW' }],
+  ];
+  const reads = queries.map(([name, params]) => sdk.queryEndpoint(name, params));
+  await flush();
+  queries.forEach((_, i) => reply(i, { users: [{ submitted: false }] }, 200, {
+    'X-Realtime-Token': 'report-' + i, 'X-Realtime-Version': '0001',
+  }));
+  await Promise.all(reads);
+  now += 59_000;
+  assert.equal(sdk.isEndpointQueryFresh(...queries[0]), true);
+  now += 1_000;
+  assert.equal(sdk.isEndpointQueryFresh(...queries[0]), false);
+  assert.equal(sdk.isEndpointQueryFresh(...queries[1]), false);
+  assert.equal(sdk.isEndpointQueryFresh(...queries[2]), true);
+  const reopened = sdk.queryEndpoint(...queries[0]);
+  await flush();
+  assert.equal(pending.length, 4);
+  reply(3, { users: [{ submitted: true }] }, 200, { 'X-Realtime-Token': 'report-0', 'X-Realtime-Version': '0002' });
+  assert.equal((await reopened).users[0].submitted, true);
+  assert.equal(sdk.isEndpointQueryFresh(...queries[0]), true);
+  sdk.receiveEndpointRevision('report-0', '0003');
+  assert.equal(sdk.isEndpointQueryFresh(...queries[0]), false);
+});
+
 test('saving Sadhana makes the previously empty form response stale for the same date', async () => {
   const { sdk, pending, flush, reply } = setup();
   const input = { userId: 'member-a', entryDate: '2026-10-25' };

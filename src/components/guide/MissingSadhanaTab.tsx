@@ -595,8 +595,8 @@ export default function MissingSadhanaTab({ guideId, segment }: Props) {
     filterGuideId: !isPw && guideFilter !== 'all' ? guideFilter : undefined,
     residencyId: residencyId !== 'all' ? residencyId : undefined,
     segment: isPw ? 'PW' : 'FOLK',
-  }, Boolean(start && requestedEnd && start <= requestedEnd));
-  const data = reportQuery.data;
+  }, Boolean(start && requestedEnd && start <= requestedEnd), { keepPreviousData: isPw });
+  const data = !isPw && reportQuery.error ? undefined : reportQuery.data;
   const loading = reportQuery.loading || reportQuery.fetching;
   useEffect(() => { if (reportQuery.error) toast.error(reportQuery.error.message || 'Failed to load report'); }, [reportQuery.error]);
 
