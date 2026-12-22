@@ -92,6 +92,35 @@ function run(endpoint: any, user: any, input: any = {}): Promise<any> {
   return withHierarchyDatabase(null, async () => (await withRequestQueries(() => endpoint.execute({ input, context: { user: { uid: user.firebaseUid || user.id, ...user } } }))).result);
 }
 
+test('PW admin can open an RGF entry under another reporting admin, with department and privacy boundaries', async t => {
+  const { fixtures, writes } = database(t);
+  const subject = fixtures.Users.find((user: any) => user.id === rgf.id);
+  Object.assign(subject, { isBvSupervisor: true, bvReportingAdminId: 'ANOTHER-ADMIN' });
+  fixtures.BvGroupMembers = [];
+  fixtures.BvGroups = [];
+  const viewer = { ...admin, isPwAdmin: true, isBvSupervisor: true };
+  const profile = await run(profileReport, viewer, { userId: subject.userId });
+  assert.ok(profile);
+  for (const input of [
+    { userId: subject.userId, entryDate: date },
+    { entryId: 'ENTRY-rgf' },
+  ]) {
+    const result = await run(detail, viewer, input);
+    assert.equal(result.found, true);
+    assert.equal(result.entry.scorePercent, 100);
+    await assert.rejects(run(detail, member, input), denied);
+  }
+  // Department admin access does not grant access to private admin histories.
+  await assert.rejects(run(detail, viewer, { entryId: 'ENTRY-peer-admin' }), denied);
+  await assert.rejects(run(detail, viewer, { entryId: 'ENTRY-super' }), denied);
+  // A normal FOLK member remains outside the PW admin's scope.
+  Object.assign(fixtures.Users.find((user: any) => user.id === folk.id), {
+    role: 'User', isBvSuperAdmin: false, isPrabhupadaWorldUser: false,
+  });
+  await assert.rejects(run(detail, viewer, { entryId: 'ENTRY-folk' }), denied);
+  assert.equal(writes.length, 0);
+});
+
 test('PW duration trends retain recorded minutes and zero without converting score bands or legacy Yes/No', async t => {
   const { fixtures, writes } = database(t);
   const version2 = (hearing?: number, seva?: number) => ({ hearing, seva, chanting: 16, reading: 30,

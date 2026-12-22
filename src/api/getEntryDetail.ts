@@ -5,7 +5,7 @@ import { canViewPwSadhana, PW_SADHANA_PRIVACY_FIELDS } from '@/lib/pwSadhanaPriv
 import { pwSadhanaGroupAccess } from '@/lib/pwSadhanaGroupAccess';
 import { findSadhanaSubject } from '@/lib/sadhanaSubject';
 import { AppError, createEndpoint, SadhanaEntries } from '@/lib/backend-sdk';
-import { getScopedHierarchyUserIds, HIERARCHY_IDENTITY_FIELDS, isUserInHierarchy } from '@/lib/hierarchyUtils';
+import { callerDirectoryDepartment, memberDirectoryDepartment, isPwDepartmentAdmin, getScopedHierarchyUserIds, HIERARCHY_IDENTITY_FIELDS, isUserInHierarchy } from '@/lib/hierarchyUtils';
 import { NON_RESIDENT_FIELDS, RESIDENT_FIELDS } from '../config/sadhanaFields';
 import { isPwSadhanaUser, PW_SADHANA_FORM_KEYS } from '@/lib/sadhanaDepartment';
 import { formatPwProgress, pwDetailRows, pwScoreFromFieldValues, pwTarget } from '@/lib/pwSadhana';
@@ -109,6 +109,10 @@ export default createEndpoint({
       }
       const isOwn = [owner?.id, owner?.userId, ownerId].some(value => value && callerKeys.has(String(value)));
       if (isOwn) return;
+      // Match the PW member profile's department admin access, after applying
+      // the private-admin Sadhana rules above. Reporting parents may differ.
+      if (isPwDepartmentAdmin(context.user) && callerDirectoryDepartment(context.user) === 'PW' &&
+        memberDirectoryDepartment(owner) === 'PW') return;
       const hostelScope = await getFolkHostelSadhanaScope(context.user);
       if (hostelScope?.includes(owner)) return;
       const mentorScope = await getSadhanaMentorResidencyScope(context.user);
