@@ -186,7 +186,7 @@ export function quizReads(endpoint: string): readonly string[] {
   return QUIZ_MUTATIONS.has(endpoint) ? QUIZ_READS : [];
 }
 
-const ATTENDANCE_MUTATIONS = new Set(['conductBvSession', 'markBvAttendance']);
+const ATTENDANCE_MUTATIONS = new Set(['conductBvSession', 'markBvAttendance', 'cancelBvSession']);
 const ATTENDANCE_READS = [
   'getAllBvGroupsAdmin',
   'getAttendanceForDate',

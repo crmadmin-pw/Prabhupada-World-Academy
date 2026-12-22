@@ -12,7 +12,8 @@ import GroupSelect from '@/components/bvsl/GroupSelect';
 import { toast } from 'sonner';
 import { useReactiveLoader } from '@/hooks/useReactiveLoader';
 import { format } from 'date-fns';
-import { getAttendanceForDate, conductBvSession } from '@/lib/endpoints-sdk';
+import { getAttendanceForDate, conductBvSession, cancelBvSession } from '@/lib/endpoints-sdk';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import type { GetAttendanceForDateOutputType, GetBvslGroupsOutputType } from '@/lib/endpoints-sdk';
 
 type Group = GetBvslGroupsOutputType['groups'][0];
@@ -282,6 +283,22 @@ export default function BvslAttendancePanel({ bvslId, groups }: Props) {
     } finally { setSaving(false); }
   };
 
+  const handleCancelSession = async () => {
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await cancelBvSession({ groupId: selectedGroupId, sessionDate });
+      try { if (draftKey) localStorage.removeItem(draftKey); } catch { /* Storage may be unavailable. */ }
+      setHasUnsavedChanges(false);
+      setRecoverableDraft(null);
+      setDraftStored(false);
+      await loadAttendance(selectedGroupId, sessionDate, true);
+      toast.success('Session removed. This date will no longer count in attendance.');
+    } catch (error) {
+      setSaveError(error instanceof Error ? error.message : 'Could not remove session');
+    } finally { setSaving(false); }
+  };
+
   if (groups.length === 0) return (
     <div className="text-center py-12 text-muted-foreground">
       <Users className="w-10 h-10 mx-auto mb-3 opacity-30" />
@@ -529,6 +546,25 @@ export default function BvslAttendancePanel({ bvslId, groups }: Props) {
           >
             {saving ? 'Saving...' : sessionExists ? 'Update Attendance' : 'Save Attendance'}
           </Button>
+          {sessionExists && !loading && !loadError && (
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button type="button" variant="outline" className="mt-2 w-full" disabled={saving}>Undo session for this date</Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Remove this session?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    This removes the session and every attendance mark for {sessionDate} in this group. Use this when no meeting took place. The marks will be archived for recovery.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Keep session</AlertDialogCancel>
+                  <AlertDialogAction onClick={handleCancelSession}>Remove session</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          )}
           </div>
         </CardContent>
       </Card>

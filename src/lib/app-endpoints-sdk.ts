@@ -706,6 +706,10 @@ type conductBvSession_Output = ReturnType<typeof conductBvSession_Type.execute> 
 export const conductBvSession = (input: conductBvSession_Input): Promise<conductBvSession_Output> => invokeEndpoint('conductBvSession', input);
 export type ConductBvSessionOutputType = conductBvSession_Output;
 export type ConductBvSessionInputType = conductBvSession_Input;
+import type cancelBvSession_Type from '../api/cancelBvSession';
+type cancelBvSession_Input = z.input<typeof cancelBvSession_Type.inputSchema>;
+type cancelBvSession_Output = ReturnType<typeof cancelBvSession_Type.execute> extends Promise<infer R> ? R : ReturnType<typeof cancelBvSession_Type.execute>;
+export const cancelBvSession = (input: cancelBvSession_Input): Promise<cancelBvSession_Output> => invokeEndpoint('cancelBvSession', input);
 
 import type copyLastWeekAllocation_Type from '../api/copyLastWeekAllocation';
 type copyLastWeekAllocation_Input = z.input<typeof copyLastWeekAllocation_Type.inputSchema>;
