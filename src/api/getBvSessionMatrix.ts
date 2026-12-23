@@ -8,7 +8,7 @@ import { legacyQuizMatchesGroup, normalizeQuizDepartment } from '../lib/bvQuizAc
 import { bvGroupFacilitatorAliases, bvUserAliases, isBvDepartmentAdmin, isBvSuperAdminUser, isBvSupervisorUser, resolveBvDepartmentGroups, resolveBvScopedGroups, resolveBvUsersByAliases } from '../lib/bvGroupMemberScope';
 import { findAllByIn } from '../lib/scopedEntryReads';
 import { bvMembershipJoinedOn, mergeReportAttendance } from '../lib/bvReportAttendance';
-import { readBvReportHistory, readGroupReportAttendance } from '../lib/bvReportHistory';
+import { conductedPwAttendance, readBvReportHistory, readGroupReportAttendance } from '../lib/bvReportHistory';
 import { getUserDepartment } from '../lib/userDashboardRoutes';
 
 export default createEndpoint({
@@ -182,7 +182,7 @@ export default createEndpoint({
             field,
             groupIds,
             { attendanceDate: { gte: startDate, lte: endDate } },
-            ['id', 'group', 'groupId', 'user', 'present', 'status', 'attendanceDate'],
+            ['id', 'group', 'groupId', 'user', 'present', 'status', 'attendanceDate', 'session'],
           );
           const [byGroup, byGroupId] = await Promise.all([loadAttendance('group'), loadAttendance('groupId')]);
           allAttendance = [...byGroup, ...byGroupId]
@@ -321,7 +321,7 @@ export default createEndpoint({
     }
 
     const merged = mergeReportAttendance(
-      attendanceRecords,
+      isPwReport ? await conductedPwAttendance(attendanceRecords) : attendanceRecords,
       memberGroupMap,
       reference => userMap.get(String(reference || '').trim().toLowerCase())?.id || reference,
       reference => groupCanonicalId.get(String(reference)) || String(reference || ''),

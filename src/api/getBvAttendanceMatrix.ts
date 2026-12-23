@@ -4,7 +4,7 @@ import { resolveBvScopedGroups, resolveBvUsersByAliases } from '@/lib/bvGroupMem
 import { BV_ROSTER_MEMBERSHIP_FIELDS, countsAsGroupMember, facilitatorRoleLabel, loadGroupFacilitators } from '@/lib/bvGroupFacilitators';
 import { bvUserAliases } from '@/lib/bvGroupMemberScope';
 import { bvMembershipJoinedOn, mergeReportAttendance } from '@/lib/bvReportAttendance';
-import { BV_REPORT_IDENTITY_FIELDS, readGroupReportAttendance } from '@/lib/bvReportHistory';
+import { conductedPwAttendance, BV_REPORT_IDENTITY_FIELDS, readGroupReportAttendance } from '@/lib/bvReportHistory';
 import { findAllByIn } from '@/lib/scopedEntryReads';
 
 function firstValue(value: unknown): string {
@@ -81,7 +81,8 @@ export default createEndpoint({
       }
     }
     const reportUsers = [...activeMembers.map(memberUser), ...staff.map(entry => entry.user)].filter(Boolean);
-    const merged = mergeReportAttendance(attRecords,
+    const merged = mergeReportAttendance(
+      isPwReport ? await conductedPwAttendance(attRecords) : attRecords,
       new Map(reportUsers.map(user => [String(user.id), String(group.id)])),
       reference => userMap[reference.trim().toLowerCase()]?.id || reference,
       reference => [group.id, group.groupId].includes(reference) ? String(group.id) : reference,

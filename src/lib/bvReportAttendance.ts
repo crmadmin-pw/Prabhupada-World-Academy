@@ -4,6 +4,7 @@ function firstValue(value: unknown): string {
 }
 
 export type ReportAttendanceRecord = {
+  session?: unknown;
   user?: unknown;
   group?: unknown;
   groupId?: unknown;

@@ -1,3 +1,5 @@
+import { getTodayIST } from '@/lib/streakUtils';
+import { bvMembershipJoinedOn } from '@/lib/bvReportAttendance';
 import { z } from 'zod';
 import { createEndpoint, BvGroupMembers, BvSessions, BvAttendance, Users, AppError } from '@/lib/backend-sdk';
 import { callerCanRecordGroupAttendance, findAttendanceGroup } from '@/lib/bvAttendanceAccess';
@@ -22,7 +24,7 @@ export default createEndpoint({
   }),
   outputSchema: z.any(),
   execute: async ({ input, context }: any) => {
-    const groupFields = ['id', 'groupId', 'groupName', 'bvslLeader', 'bvslId', 'bvslName', 'rgsfId', 'subFacilitatorId', 'subFacilitator', 'supervisorId', 'supervisorUserId', 'supervisorName'];
+    const groupFields = ['id', 'groupId', 'groupName', 'segment', 'bvslLeader', 'bvslId', 'bvslName', 'rgsfId', 'subFacilitatorId', 'subFacilitator', 'supervisorId', 'supervisorUserId', 'supervisorName'];
     const group = await findAttendanceGroup(input.groupId, groupFields);
     if (!group) throw new AppError({ code: 'NOT_FOUND', message: 'Group not found' });
 
@@ -33,10 +35,15 @@ export default createEndpoint({
       throw new AppError({ code: 'FORBIDDEN', message: 'Only this Reading Group\'s RGF or RGSF can save attendance' });
     }
 
+    const pw = ['PW', 'PRABHUPADA WORLD'].includes(String(group.segment || context.user.segment).toUpperCase());
+    if (pw && input.sessionDate > getTodayIST()) {
+      throw new AppError({ code: 'BAD_REQUEST', message: 'Attendance can only be saved on or after the session date.' });
+    }
+
     // Find or create the session for this group+date (kept for backward compat)
     let session = await BvSessions.findOne({
       filters: { group: group.id, sessionDate: input.sessionDate },
-      fields: ['id'],
+      fields: ['id', 'conductedAt'],
     });
     if (!session) {
       session = await BvSessions.create({
@@ -226,6 +233,12 @@ export default createEndpoint({
     // Bulk create new attendance records (chunks of 100)
     for (let i = 0; i < toCreate.length; i += 100) {
       await BvAttendance.bulkCreate({ records: toCreate.slice(i, i + 100) });
+    }
+
+    // Confirm a previously prefilled session only after all marks were saved.
+    const createdOn = bvMembershipJoinedOn(session.conductedAt);
+    if (pw && createdOn && createdOn < input.sessionDate) {
+      await BvSessions.update({ id: session.id, record: { conductedAt: new Date().toISOString() } });
     }
 
     const presentCount = roster.filter(person => payloadFor(person.keys).present).length;

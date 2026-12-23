@@ -324,6 +324,7 @@ export function isEndpointQueryFresh(name: string, input: any): boolean {
   const cached = getEndpointCacheSnapshot(name, input);
   if (!cached || cached.timestamp <= 0) return false;
   if (Date.now() - cached.timestamp < endpointCacheTtl(name)) return true;
+  if (name === 'getBvSessionMatrix' || name === 'getBvAttendanceMatrix') return false;
   // A subscription can miss a revision. Recheck FOLK reports on return
   // so a late entry for an earlier date cannot stay missing indefinitely.
   if (input?.segment === 'FOLK' && (name === 'getGuideDetailedReport' || name === 'getMissingSadhanaReport')) return false;

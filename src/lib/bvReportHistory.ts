@@ -1,4 +1,7 @@
-import { BvAttendance } from '@/lib/backend-sdk';
+import { getTodayIST } from './streakUtils';
+import { bvMembershipJoinedOn } from './bvReportAttendance';
+import { findAllByIn } from './scopedEntryReads';
+import { BvAttendance, BvSessions } from '@/lib/backend-sdk';
 import { collectOwnerKeys, readPages } from './scopedEntryReads';
 import type { ReportAttendanceRecord } from './bvReportAttendance';
 
@@ -10,7 +13,7 @@ export async function readGroupReportAttendance(groupRefs: string[], startDate?:
   const values = groupRefs.flatMap(ref => [ref, [ref]]);
   const pages = await Promise.all(['group', 'groupId'].map(field =>
     readPages(query => BvAttendance.findAll(query), { [field]: { in: values } },
-      ['id', 'user', 'group', 'groupId', 'attendanceDate', 'present', 'status'])));
+      ['id', 'user', 'group', 'groupId', 'attendanceDate', 'session', 'present', 'status'])));
   const records = new Map<string, ReportAttendanceRecord & { id: string }>();
   for (const row of pages.flat()) {
     const group = (Array.isArray(row.group) ? row.group[0] : row.group)
@@ -39,7 +42,7 @@ export async function readBvReportHistory(users: Record<string, unknown>[], star
       while (true) {
         const page = await BvAttendance.findAll({
           filters: { user: { in: chunk } },
-          fields: ['id', 'user', 'group', 'groupId', 'attendanceDate', 'present', 'status'],
+          fields: ['id', 'user', 'group', 'groupId', 'attendanceDate', 'session', 'present', 'status'],
           limit: 2000, offset,
         });
         for (const record of page.records) {
@@ -55,4 +58,21 @@ export async function readBvReportHistory(users: Record<string, unknown>[], star
   };
   await Promise.all(Array.from({ length: Math.min(8, chunks.length) }, worker));
   return [...records.values()];
+}
+
+/** Advance leave saves used to create an entire roster of absences. Preserve
+ * subsequent real attendance even when the original session timestamp remains. */
+export async function conductedPwAttendance(records: ReportAttendanceRecord[], today = getTodayIST()) {
+  const sessionId = (row: ReportAttendanceRecord) => String(Array.isArray(row.session) ? row.session[0] : row.session || '');
+  const eligible = records.filter(row => String(row.attendanceDate || '').slice(0, 10) <= today);
+  const confirmed = new Set(eligible.filter(row => row.present || row.status === 'P').map(sessionId));
+  const candidates = eligible.map(sessionId).filter(id => id && !confirmed.has(id));
+  if (!candidates.length) return eligible;
+  const sessions = await findAllByIn(query => BvSessions.findAll(query), 'id', candidates, {},
+    ['id', 'conductedAt', 'sessionDate']);
+  const advance = new Set(sessions.filter(session => {
+    const createdOn = bvMembershipJoinedOn(session.conductedAt);
+    return createdOn && createdOn < session.sessionDate;
+  }).map(session => session.id));
+  return eligible.filter(row => !advance.has(sessionId(row)));
 }

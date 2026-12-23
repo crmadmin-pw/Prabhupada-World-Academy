@@ -1,3 +1,4 @@
+import { getTodayIST } from '@/lib/streakUtils';
 import { useEffect, useState, useCallback } from 'react';
 import { useUnsavedWork } from '@/lib/formActivity';
 import { Card, CardContent } from '@/components/ui/card';
@@ -340,6 +341,7 @@ export default function BvslAttendancePanel({ bvslId, groups }: Props) {
               <Input
                 type="date"
                 aria-label="Session date"
+                max={groups.find(group => group.id === selectedGroupId)?.segment === 'PW' ? getTodayIST() : undefined}
                 value={sessionDate}
                 onChange={e => setSessionDate(e.target.value)}
                 className="h-9 max-w-[170px]"

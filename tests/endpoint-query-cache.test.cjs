@@ -384,3 +384,18 @@ test('an evicted in-flight request cannot overwrite the same query after re-regi
   reply(0, { value: 'obsolete' }); await old;
   assert.equal(sdk.getEndpointCacheSnapshot('getMeetings', { page: 'evicted' }).data.value, 'fresh');
 });
+
+test('BV matrices expire even if they missed a realtime update', async t => {
+  const { sdk, flush, reply } = setup();
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const input = { segment: 'PW', groupId: 'group' };
+  const name = 'getBvSessionMatrix';
+  const report = sdk.queryEndpoint(name, input);
+  await flush();
+  reply(0, { attendance: {} }, 200, { 'X-Realtime-Token': 'matrix', 'X-Realtime-Version': '0001' });
+  await report;
+  assert.equal(sdk.isEndpointQueryFresh(name, input), true);
+  now += 61_000;
+  assert.equal(sdk.isEndpointQueryFresh(name, input), false);
+});
